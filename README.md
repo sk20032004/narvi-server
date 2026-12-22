@@ -23,18 +23,29 @@ narvi-server/
 │   ├── breeze-desktop/     # Windows Electron 壳
 │   └── breeze-ios/         # iPad Swift + WKWebView 原生壳（XcodeGen）
 ├── server-src/             # 相对原项目修改过的 Rust 源码（便于对照与合并）
+├── docs/NAS部署.md          # 完整 compose 全文 + 飞牛 NAS 部署与复位说明
 ├── .env.example            # 环境变量模板（内网地址已占位化）
 └── VERSION                 # 版本号，与 web/update.js 中 APP_VERSION 一致
 ```
 
-## 部署
+## 部署到 NAS
 
-1. 复制 `.env.example` 为 `.env`，按实际环境填写端口与代理地址。
-2. 补齐两个**外部依赖**（本仓库不包含，避免体积过大与版权问题）：
-   - `app/rust/`：来自上游 [breeze-project-org/Breeze](https://github.com/breeze-project-org/Breeze) 的 Rust 源码与 `Cargo.lock`，供 `Dockerfile.server` 的 `COPY app/rust/` 使用；
-   - `upscale-dist/realcugan.zip`、`upscale-dist/waifu2x.zip`：NCNN 超分模型与可执行文件包，供 `Dockerfile.upscale` 使用。
-3. 在仓库根目录执行 `./manage.sh build && ./manage.sh up`（或 `docker compose up -d --build`）。
+**完整 compose 文件与飞牛 NAS 部署步骤见 [docs/NAS部署.md](docs/NAS部署.md)**，其中逐段列出了 `docker-compose.yml` 全文、环境变量表、核显组号适配、构建命令、恢复默认设置与清除数据的方法。
+
+快速版本：
+
+1. `git clone` 到 NAS 目录，复制 `.env.example` 为 `.env`，填写端口与代理地址。
+2. 按文档核对 `/dev/dri` 与 `getent group video render` 组号，补齐两个**外部依赖**：
+   - `app/rust/`：来自上游 [breeze-project-org/Breeze](https://github.com/breeze-project-org/Breeze) 的 Rust 源码与 `Cargo.lock`；
+   - `upscale-dist/realcugan.zip`、`upscale-dist/waifu2x.zip`：NCNN 超分模型包。
+3. 执行 `./manage.sh build && ./manage.sh up`（或 `docker compose up -d --build`）。
 4. 浏览器打开 `WEB_PORT`（默认 18083）。默认账号 `admin` / `admin`，请尽快在「设置 → 安全」修改。
+
+### 出厂默认状态
+
+本仓库发布内容**已恢复默认设置并清除数据**：不含 `.env`、`data/` 数据卷、账号配置、备份文件、缓存、日志与真实内网地址（`.env.example` 中的 `192.168.1.100` 仅为占位示例）。默认端口 18083/18081、默认账号 `admin / admin`、主题浅白、阅读宽度 50%、并发 8、超分关闭，均为出厂值。界面偏好只存浏览器 localStorage，不随代码发布。
+
+部署后如需复位：网页端「设置 → 通用 → 初始化程序」可恢复默认设置并清除全部数据（二次确认 + 建议先导出备份）；彻底清空 NAS 数据卷的危险步骤见部署文档第 6 节。
 
 > 服务端接口本身不带鉴权，请勿直接暴露到公网。
 

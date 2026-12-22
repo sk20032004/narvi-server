@@ -56,7 +56,7 @@ services:
     # 飞牛 NAS 核显（Intel UHD Graphics 630 / i915）：直通 DRM 设备节点
     devices:
       - /dev/dri:/dev/dri
-    # 宿主 video / render 组（getent group video render）
+    # 宿主 video / render 组：下面为飞牛 NAS 常见值，部署前用 getent group video render 核对并替换
     group_add:
       - "44"
       - "105"
@@ -79,7 +79,7 @@ services:
     image: breeze-web:local
     restart: unless-stopped
     ports:
-      - "${WEB_PORT:-18080}:80"
+      - "${WEB_PORT:-18083}:80"
     depends_on:
       server:
         condition: service_healthy
