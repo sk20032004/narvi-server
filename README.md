@@ -1,12 +1,14 @@
 <img width="1280" height="640" alt="narvi-server-cover-1280x640" src="https://github.com/user-attachments/assets/887b1af5-14a1-4eb6-85be-ec584ef8a4b2" />
 
 # narvi-server
-
+本项目参考了https://github.com/breeze-project-org/Breeze代码，相关特性为原作者所创，本项目仅作为个人娱乐
 Breeze 漫画阅读系统的**服务端部署编排 + 全端定制源码**，用于飞牛 NAS 上的自托管部署。
 
 - GitHub：https://github.com/sk20032004/narvi-server
 - 当前版本：`1.0.0`（见根目录 `VERSION`）
 - 网页端访问：同源反代 `/api/v1` → `breeze-server`，`/upscale/` → 超分服务
+## 界面预览
+<img width="1905" height="923" alt="navri01" src="https://github.com/user-attachments/assets/c5c86c45-d90a-461a-ac8c-8a34f45b3c48" />
 
 ## 目录结构
 
