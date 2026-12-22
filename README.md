@@ -1,3 +1,5 @@
+<img width="1280" height="640" alt="narvi-server-cover-1280x640" src="https://github.com/user-attachments/assets/887b1af5-14a1-4eb6-85be-ec584ef8a4b2" />
+
 # narvi-server
 
 Breeze 漫画阅读系统的**服务端部署编排 + 全端定制源码**，用于飞牛 NAS 上的自托管部署。
