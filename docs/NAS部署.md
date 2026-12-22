@@ -130,6 +130,33 @@ networks:
 - **构建代理**：`build.network: host` + `HTTP_PROXY` 参数只作用于镜像构建；`upscale` 运行期显式清空代理，保证容器内直连 `breeze-server`。
 - **固定子网**：`10.88.10.0/24` 避免与宿主局域网网段冲突；若恰好冲突，改这一行即可。
 
+### ⚠️ 路径映射（部署前必改）
+
+compose 中唯一的数据卷是 `- ./data:/data`，`./data` 为**相对路径**（相对 compose 文件所在目录）。用命令行 `docker compose` 时它会落在仓库目录下；但在飞牛 NAS Docker 图形界面「新建项目 / 粘贴 compose」时，相对路径可能落到 Docker 内部目录，造成**数据找不到、容器重建后书架与已下载漫画全部丢失**。
+
+**请把 `server` 与 `upscale` 两处改成 NAS 上的绝对路径**，且两者必须指向同一个目录：
+
+```yaml
+volumes:
+  - /vol1/1000/narvi-server/data:/data
+```
+
+要点：
+
+- 只改冒号**左边**的宿主机路径；`: /data`（容器内路径）由 `BREEZE_DATA_DIR=/data` 固定，不要动；
+- 目录事先建好：`mkdir -p /vol1/1000/narvi-server/data`，并确认容器有读写权限；
+- 两处不一致时，`upscale` 读不到 `server` 下载的漫画图片，超分会失败；
+- 这个目录存放数据库、缓存、已下载漫画与超分产物，**备份与「清除数据」都针对它**，选好位置后不要随意改；
+- 同属环境相关、需按实际 NAS 核对的还有 `devices: /dev/dri:/dev/dri`（无核显则删除）与 `group_add` 组号。
+
+| compose 中的行 | 默认 | 需改成 | 不改 / 改错的后果 |
+|---|---|---|---|
+| `server.volumes: ./data:/data` | 相对 `./data` | NAS 绝对路径 | 图形界面里可能落进 Docker 内部目录，重建后数据丢失 |
+| `upscale.volumes: ./data:/data` | 相对 `./data` | **与 server 完全相同** | 两处不一致则超分读不到图片 |
+| `upscale.devices: /dev/dri:/dev/dri` | 直通核显 | 无核显删除该段 | 无 `/dev/dri` 时容器启动失败 |
+| `upscale.group_add: "44" / "105"` | 飞牛 NAS 常见值 | `getent group video render` 查实际组 ID | 组号不对时核显超分无权限 |
+| `web.ports: ${WEB_PORT:-18083}:80` | 18083 | 端口冲突时改 `.env` 的 `WEB_PORT` | 端口被占用则容器起不来 |
+
 ---
 
 ## 3. 环境变量（`.env`）
@@ -161,14 +188,22 @@ cd /vol1/1000/narvi-server
 cp .env.example .env
 ```
 
-### 4.2 修改配置
+### 4.2 修改配置（先做路径映射）
 
-编辑 `.env`：填写实际 `PROXY_URL`（无代理可清空）、按需改端口；再核对 compose 里 `group_add` 的组号：
+**第一步永远是改路径映射**：把 compose 里两处 `- ./data:/data` 改成 NAS 绝对路径（见上文「路径映射」小节），并建好目录：
+
+```bash
+mkdir -p /vol1/1000/narvi-server/data
+```
+
+然后编辑 `.env`：填写实际 `PROXY_URL`（无代理可清空）、按需改端口；再核对核显与组号：
 
 ```bash
 getent group video render     # 用输出的组 ID 替换 compose 中的 "44" / "105"
 ls -l /dev/dri                # 确认核显设备节点存在
 ```
+
+> 若是在 Docker 图形界面直接粘贴 compose，同样先改这两行路径，再创建项目。
 
 ### 4.3 补齐两个外部依赖
 

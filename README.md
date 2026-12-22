@@ -30,16 +30,149 @@ narvi-server/
 
 ## 部署到 NAS
 
-**完整 compose 文件与飞牛 NAS 部署步骤见 [docs/NAS部署.md](docs/NAS部署.md)**，其中逐段列出了 `docker-compose.yml` 全文、环境变量表、核显组号适配、构建命令、恢复默认设置与清除数据的方法。
+> ### ⚠️ 部署前必改：Docker 路径映射
+>
+> compose 里的数据卷是 `- ./data:/data`，`./data` 是**相对路径**（相对于 compose 文件所在目录）。在飞牛 NAS 的 Docker 图形界面里「新建项目 / 粘贴 compose」时，这个相对路径可能落到 Docker 内部目录，导致**数据找不到、容器重建后书架与已下载漫画全部丢失**。
+>
+> **请把两处 `./data:/data` 改成你 NAS 上的绝对路径**，例如：
+>
+> ```yaml
+> volumes:
+>   - /vol1/1000/narvi-server/data:/data
+> ```
+>
+> - `server` 与 `upscale` 两个服务**必须指向宿主机同一个目录**，否则超分服务读不到已下载的图片；
+> - 目录要事先建好（`mkdir -p /vol1/1000/narvi-server/data`）并让容器有读写权限；
+> - 这个目录就是全部数据所在：数据库、缓存、已下载漫画、超分产物。**备份和「清除数据」都针对它**，选好位置不要随意改；
+> - 另需按实际 NAS 核对 `devices: /dev/dri:/dev/dri`（核显）与 `group_add` 组号（`getent group video render`）。
 
-快速版本：
+### 直接复制的 compose 代码
 
-1. `git clone` 到 NAS 目录，复制 `.env.example` 为 `.env`，填写端口与代理地址。
-2. 按文档核对 `/dev/dri` 与 `getent group video render` 组号，补齐两个**外部依赖**：
+在 NAS 的 Docker「项目 / Compose」里新建项目，粘贴下面代码即可；也可以在仓库根目录用 `docker compose up -d --build`。**以下代码与仓库根目录 `docker-compose.yml` 逐字一致**，粘贴前按上面说明改掉路径映射。
+
+不配置 `.env` 也能直接跑：带 `:-` 的变量会用默认值（网页 18083、API 18081、缓存 512MB），`PROXY_URL` 为空即不使用构建代理。需要改端口或用代理时，复制 `.env.example` 为 `.env` 再填写。
+
+```yaml
+name: breeze-web
+
+services:
+  server:
+    container_name: breeze-server
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+      network: host
+      args:
+        HTTP_PROXY: ${PROXY_URL}
+        HTTPS_PROXY: ${PROXY_URL}
+        NO_PROXY: localhost,127.0.0.1,::1
+    image: breeze-server:local
+    restart: unless-stopped
+    environment:
+      BREEZE_HOST: 0.0.0.0
+      BREEZE_PORT: "8080"
+      BREEZE_DATA_DIR: /data
+      CACHE_LIMIT_MB: ${CACHE_LIMIT_MB:-512}
+      CACHE_CLEAN_INTERVAL: ${CACHE_CLEAN_INTERVAL:-600}
+      RUST_LOG: ${RUST_LOG:-info,breeze_server=info,breeze_core=info}
+      HTTP_PROXY: ${PROXY_URL}
+      HTTPS_PROXY: ${PROXY_URL}
+      NO_PROXY: localhost,127.0.0.1,::1,server,web
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/data
+    expose:
+      - "8080"
+    ports:
+      - "${API_PORT:-18081}:8080"
+    networks:
+      - breeze
+
+  upscale:
+    container_name: breeze-upscale
+    build:
+      context: .
+      dockerfile: Dockerfile.upscale
+      network: host
+      args:
+        HTTP_PROXY: ${PROXY_URL}
+        HTTPS_PROXY: ${PROXY_URL}
+        NO_PROXY: localhost,127.0.0.1,::1
+    image: breeze-upscale:local
+    restart: unless-stopped
+    environment:
+      BREEZE_DATA_DIR: /data
+      BREEZE_API: http://server:8080
+      UPSCALE_PORT: "8090"
+      # 运行期不设置代理：容器内直连 breeze-server
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+    # 飞牛 NAS 核显（Intel UHD Graphics 630 / i915）：直通 DRM 设备节点
+    devices:
+      - /dev/dri:/dev/dri
+    # 宿主 video / render 组：下面为飞牛 NAS 常见值，部署前用 getent group video render 核对并替换
+    group_add:
+      - "44"
+      - "105"
+    volumes:
+      - ./data:/data
+    expose:
+      - "8090"
+    depends_on:
+      server:
+        condition: service_healthy
+    networks:
+      - breeze
+
+  web:
+    container_name: breeze-web
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      network: host
+    image: breeze-web:local
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-18083}:80"
+    depends_on:
+      server:
+        condition: service_healthy
+      upscale:
+        condition: service_healthy
+    networks:
+      - breeze
+
+networks:
+  breeze:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.88.10.0/24
+```
+
+### 路径映射对照表
+
+| compose 中的行 | 默认 | 你需要改成 | 不改 / 改错的后果 |
+|---|---|---|---|
+| `server.volumes: ./data:/data` | 相对 compose 目录的 `./data` | NAS 绝对路径，如 `/vol1/1000/narvi-server/data:/data` | 图形界面里可能落进 Docker 内部目录，重建容器后数据丢失 |
+| `upscale.volumes: ./data:/data` | 同上 | **必须与 server 完全相同** | 两处不一致时超分读不到已下载图片 |
+| `upscale.devices: /dev/dri:/dev/dri` | 直通核显 | 无核显则删除整个 `devices` 段 | 无 `/dev/dri` 时容器启动失败 |
+| `upscale.group_add: "44" / "105"` | 飞牛 NAS 常见值 | 用 `getent group video render` 查出实际组 ID | 组号不对时核显超分无权限 |
+| `web.ports: ${WEB_PORT:-18083}:80` | 18083 | 端口冲突时改 `.env` 里的 `WEB_PORT` | 端口被占用则容器起不来 |
+
+> 只改冒号**左边**的宿主机路径，`: /data`（容器内路径）不要动，它由 `BREEZE_DATA_DIR=/data` 固定。
+
+### 部署步骤
+
+1. 把本仓库放到 NAS 目录（`git clone https://github.com/sk20032004/narvi-server.git`），或只在 Docker 图形界面粘贴上面的 compose；先 `mkdir -p` 建好数据目录。
+2. **先按上表改路径映射**，再核对 `/dev/dri` 与组号；需要端口/代理时复制 `.env.example` 为 `.env` 填写。
+3. 补齐两个**外部依赖**（仓库不含，需自行放置到 compose 的 `context` 目录）：
    - `app/rust/`：来自上游 [breeze-project-org/Breeze](https://github.com/breeze-project-org/Breeze) 的 Rust 源码与 `Cargo.lock`；
    - `upscale-dist/realcugan.zip`、`upscale-dist/waifu2x.zip`：NCNN 超分模型包。
-3. 执行 `./manage.sh build && ./manage.sh up`（或 `docker compose up -d --build`）。
-4. 浏览器打开 `WEB_PORT`（默认 18083）。默认账号 `admin` / `admin`，请尽快在「设置 → 安全」修改。
+4. 执行 `./manage.sh build && ./manage.sh up`（或 `docker compose up -d --build`）后浏览器打开 `http://<NAS地址>:18083`。默认账号 `admin` / `admin`，请尽快在「设置 → 安全」修改。
+
+更详细的环境变量表、编排说明、常用命令与复位步骤见 [docs/NAS部署.md](docs/NAS部署.md)。
 
 ### 出厂默认状态
 
