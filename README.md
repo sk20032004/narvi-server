@@ -7,8 +7,12 @@ Breeze 漫画阅读系统的**服务端部署编排 + 全端定制源码**，用
 - GitHub：https://github.com/sk20032004/narvi-server
 - 当前版本：`1.0.0`（见根目录 `VERSION`）
 - 网页端访问：同源反代 `/api/v1` → `breeze-server`，`/upscale/` → 超分服务
-## 界面预览
+## 网页端界面预览
 <img width="1905" height="923" alt="navri01" src="https://github.com/user-attachments/assets/c5c86c45-d90a-461a-ac8c-8a34f45b3c48" />
+## windows端界面预览
+<img width="1341" height="891" alt="windows" src="https://github.com/user-attachments/assets/56bc9bcd-446f-440d-bb75-4da0b7098e6d" />
+## 安卓端界面预览
+<img width="1280" height="2772" alt="android" src="https://github.com/user-attachments/assets/171bd89d-0780-4412-aad3-14ab148a9837" />
 
 ## 目录结构
 
