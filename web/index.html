@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+<title>Breeze 漫画</title>
+<meta name="theme-color" content="#ffffff" />
+<!-- PWA / iOS 添加到主屏幕 -->
+<link rel="manifest" href="./manifest.webmanifest" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="Breeze" />
+<link rel="apple-touch-icon" href="./pwa-icon-180.png" />
+<link rel="apple-touch-icon" sizes="192x192" href="./pwa-icon-192.png" />
+<link rel="apple-touch-icon" sizes="512x512" href="./pwa-icon-512.png" />
+<script>
+  /* 首屏前应用主题，避免闪烁；默认浅白（动态壁纸仅用于登录页背景） */
+  try {
+    var t = localStorage.getItem('breeze.theme') || 'light';
+    if (t === 'system') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+  } catch (e) {}
+  /* 安卓原生客户端标记：由 WebView 注入 window.BREEZE_NATIVE，侧栏改为底部导航 */
+  try { if (window.BREEZE_NATIVE === true || /BreezeAndroid/i.test(navigator.userAgent)) document.documentElement.classList.add('native-android'); } catch (e) {}
+  /* Windows 桌面客户端标记：由 Electron preload 注入 window.BREEZE_DESKTOP
+     （数据直读 NAS、超分调用本机显卡） */
+  try { if (window.BREEZE_DESKTOP && window.BREEZE_DESKTOP.native) document.documentElement.classList.add('native-desktop'); } catch (e) {}
+  /* iPad PWA 客户端标记：iPadOS 13+ 的 Safari UA 伪装成 Mac，需用 maxTouchPoints 区分；
+     standalone 表示已从主屏幕以 App 方式启动。复用安卓底部导航 + 独立微调。 */
+  try {
+    var ua = navigator.userAgent || '';
+    var isIPad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    if (isIPad && !window.BREEZE_DESKTOP) {
+      document.documentElement.classList.add('native-android', 'pwa-ios');
+      var standalone = (navigator.standalone === true) ||
+        (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+      if (standalone) document.documentElement.classList.add('pwa-standalone');
+      // 暴露给脚本层：iPad 客户端标识（超分走 NAS 核显，与网页端一致）
+      window.BREEZE_IPAD = { native: true, pwa: true, standalone: standalone };
+    }
+  } catch (e) {}
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234c8dff'/%3E%3Ctext x='16' y='22' font-size='18' font-family='Arial' font-weight='700' text-anchor='middle' fill='%23fff'%3EB%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+<div id="app"></div>
+<script src="./cache.js"></script>
+<script src="./api.js"></script>
+<script src="./auth.js"></script>
+<script src="./wallpaper.js"></script>
+<script src="./catalog.js"></script>
+<script src="./upscale.js"></script>
+<script src="./update.js"></script>
+<script src="./views-core.js"></script>
+<script src="./views-extra.js"></script>
+<script src="./app.js"></script>
+<script>
+  /* 注册 PWA Service Worker：仅缓存静态壳，API/图片始终直连 NAS（见 sw.js） */
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    });
+  }
+</script>
+</body>
+</html>

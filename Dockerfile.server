@@ -1,0 +1,56 @@
+# breeze-server 多阶段构建：Rust 1.96.1 (edition 2024) + QuickJS(bindgen) + SQLite(bundled)
+FROM rust:1.96.1-bookworm AS builder
+
+ARG HTTP_PROXY
+ARG HTTPS_PROXY
+ARG NO_PROXY
+ENV HTTP_PROXY=${HTTP_PROXY} \
+    HTTPS_PROXY=${HTTPS_PROXY} \
+    NO_PROXY=${NO_PROXY} \
+    http_proxy=${HTTP_PROXY} \
+    https_proxy=${HTTPS_PROXY}
+
+# rust-toolchain.toml 里列了 Android/iOS/OHOS 等交叉 target，容器内只需固定版本
+ENV RUSTUP_TOOLCHAIN=1.96.1 \
+    CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_HTTP_MULTIPLEXING=false
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      clang libclang-dev cmake build-essential pkg-config perl \
+      ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+# 只取 Rust 源码（含 Cargo.lock 与预置的内置插件 bundle）
+COPY app/rust/ /build/
+# 原 build.rs 会在编译期从 jsdelivr 刷新内置插件 bundle，改为离线校验
+COPY docker/offline-build.rs /build/breeze-core/build.rs
+
+RUN cargo build --release -p breeze-server --locked \
+    && strip /build/target/release/breeze-server
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 1001 breeze && useradd -u 1000 -g 1001 -M -s /usr/sbin/nologin breeze
+
+COPY --from=builder /build/target/release/breeze-server /usr/local/bin/breeze-server
+COPY docker/cache-janitor.sh /usr/local/bin/cache-janitor.sh
+RUN chmod 755 /usr/local/bin/cache-janitor.sh
+
+ENV BREEZE_HOST=0.0.0.0 \
+    BREEZE_PORT=8080 \
+    BREEZE_DATA_DIR=/data \
+    RUST_LOG=info,breeze_server=info,breeze_core=info
+
+WORKDIR /data
+VOLUME ["/data"]
+USER breeze
+EXPOSE 8080
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null || exit 1
+
+ENTRYPOINT ["/usr/local/bin/cache-janitor.sh"]
+CMD ["--host", "0.0.0.0", "--port", "8080", "--data-dir", "/data"]

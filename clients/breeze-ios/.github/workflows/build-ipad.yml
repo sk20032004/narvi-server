@@ -1,0 +1,50 @@
+name: Build Breeze iPad IPA
+
+# 云端编译 Breeze iPad 客户端（未签名 IPA），下载后用 Sideloadly / AltStore 配免费 Apple ID 侧载。
+on:
+  workflow_dispatch:        # 手动触发
+  push:
+    tags:
+      - 'ipad-v*'           # 打 ipad-v1.0 之类标签也触发
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Show available SDKs
+        run: xcodebuild -showsdks
+
+      - name: Build unsigned app (device)
+        run: |
+          xcodebuild -project BreezePad.xcodeproj \
+            -scheme BreezePad \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            clean build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/BreezePad.app Payload/
+          zip -qry BreezePad-unsigned.ipa Payload
+          ls -lh BreezePad-unsigned.ipa
+          shasum -a 256 BreezePad-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BreezePad-unsigned-ipa
+          path: BreezePad-unsigned.ipa
+          retention-days: 30

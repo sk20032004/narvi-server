@@ -1,0 +1,35 @@
+# 本地环境配置（含内网地址，不入库）
+.env
+
+# 运行时数据
+data/
+*.log
+
+# 外部构建依赖（上游 Rust 源码与超分模型包，按需自行补齐）
+app/rust/
+upscale-dist/
+
+# 构建产物与依赖
+node_modules/
+build/
+dist/
+.gradle/
+Pods/
+DerivedData/
+__pycache__/
+*.pyc
+
+# 安装包与二进制
+*.apk
+*.exe
+*.ipa
+*.zip
+*.7z
+*.so
+*.o
+*.a
+
+# 备份与系统文件
+*.bak-*
+.DS_Store
+Thumbs.db

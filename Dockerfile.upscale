@@ -1,0 +1,37 @@
+# 图片超分服务：NCNN + Vulkan（调用 NAS 核显 /dev/dri）
+FROM debian:bookworm-slim
+
+# 构建期代理由 docker build 预定义参数 HTTP_PROXY/HTTPS_PROXY 自动注入 RUN，不会写入最终镜像
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 python3-pil python3-xxhash \
+      libvulkan1 mesa-vulkan-drivers vulkan-tools \
+      libgomp1 libstdc++6 pciutils unzip ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY upscale-dist/realcugan.zip /tmp/realcugan.zip
+COPY upscale-dist/waifu2x.zip /tmp/waifu2x.zip
+
+RUN mkdir -p /opt/upscale/bin /opt/upscale/models/realcugan /opt/upscale/models/waifu2x \
+    && unzip -q /tmp/realcugan.zip -d /tmp/rc \
+    && mv /tmp/rc/realcugan-ncnn-vulkan-*/realcugan-ncnn-vulkan /opt/upscale/bin/ \
+    && mv /tmp/rc/realcugan-ncnn-vulkan-*/models-se /opt/upscale/models/realcugan/models-se \
+    && unzip -q /tmp/waifu2x.zip -d /tmp/w2 \
+    && mv /tmp/w2/waifu2x-ncnn-vulkan-*/waifu2x-ncnn-vulkan /opt/upscale/bin/ \
+    && mv /tmp/w2/waifu2x-ncnn-vulkan-*/models-cunet /opt/upscale/models/waifu2x/models-cunet \
+    && chmod 755 /opt/upscale/bin/* \
+    && rm -rf /tmp/realcugan.zip /tmp/waifu2x.zip /tmp/rc /tmp/w2
+
+COPY upscale/server.py /opt/upscale/server.py
+RUN chmod 755 /opt/upscale/server.py
+
+ENV PYTHONUNBUFFERED=1 \
+    BREEZE_DATA_DIR=/data \
+    BREEZE_API=http://server:8080 \
+    UPSCALE_PORT=8090
+
+EXPOSE 8090
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
+  CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3).read()" || exit 1
+
+CMD ["python3", "/opt/upscale/server.py"]

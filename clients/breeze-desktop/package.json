@@ -1,0 +1,52 @@
+{
+  "name": "breeze-desktop",
+  "version": "1.0.0",
+  "description": "Breeze 漫画桌面客户端",
+  "main": "main.js",
+  "author": "Breeze",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "com.breeze.desktop",
+    "productName": "Breeze",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Breeze"
+    },
+    "asarUnpack": [
+      "assets/upscale/**/*"
+    ],
+    "files": [
+      "main.js",
+      "upscale-service.js",
+      "preload.js",
+      "config.html",
+      "assets/**/*"
+    ]
+  },
+  "devDependencies": {
+    "electron": "28.3.3",
+    "electron-builder": "24.13.3"
+  }
+}

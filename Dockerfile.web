@@ -1,0 +1,9 @@
+# 网页端：静态 SPA + Nginx，同源反代 /api/ 到 breeze-server（含 WebSocket）
+FROM nginx:1.27-alpine
+
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY web/ /usr/share/nginx/html/
+# 宿主文件权限为 700（seaber），容器内 nginx 用户需要可读
+RUN chmod -R a+rX /usr/share/nginx/html && chown -R nginx:nginx /usr/share/nginx/html
+
+EXPOSE 80

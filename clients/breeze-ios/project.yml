@@ -1,0 +1,59 @@
+# Breeze iPad 客户端 —— XcodeGen 配置
+# 用 xcodegen generate 生成 BreezePad.xcodeproj，避免手写易出错的 project.pbxproj
+name: BreezePad
+
+options:
+  bundleIdPrefix: com.breeze
+  deploymentTarget:
+    iOS: "15.0"
+  groupSortPosition: top
+
+targets:
+  BreezePad:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: BreezePad
+    info:
+      path: BreezePad/Info.plist
+      properties:
+        CFBundleDisplayName: Breeze漫画
+        CFBundleName: BreezePad
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.0"
+        LSRequiresIPhoneOS: true
+        UIRequiredDeviceCapabilities:
+          - arm64
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIViewControllerBasedStatusBarAppearance: false
+        # NAS 是内网 HTTP 地址，必须放开 ATS 明文流量
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsArbitraryLoadsInWebContent: true
+        # 允许 iPad 多任务/分屏，网页端自带响应式布局
+        UIRequiresFullScreen: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.breeze.ipad
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "2"
+        # 产出未签名 App，交由 Sideloadly / AltStore 用免费 Apple ID 重签
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        ENABLE_BITCODE: NO
+      configs:
+        Debug:
+          SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
