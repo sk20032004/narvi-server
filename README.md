@@ -262,3 +262,15 @@ networks:
 ## 来源
 
 基于 [breeze-project-org/Breeze](https://github.com/breeze-project-org/Breeze) 及其插件生态，本仓库收录的是部署编排、界面定制与客户端壳代码。
+
+---
+
+## 请作者喝杯咖啡
+
+<div align="center">
+  <img src="docs/sponsor-wechat.png" width="280" alt="微信打赏码" /><br/><br/>
+  <b>如果这套 NAS 部署与多端定制帮你省下了一点折腾的时间，欢迎请作者喝杯咖啡。</b><br/><br/>
+  微信扫码 · 金额随意 · 纯属自愿，与功能、更新和技术支持无关
+</div>
+
+打赏只是对部署编排与定制整理的一点鼓励，非强制、非收费；本项目参考 [breeze-project-org/Breeze](https://github.com/breeze-project-org/Breeze)，相关特性归原作者所有。
