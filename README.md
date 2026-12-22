@@ -28,6 +28,21 @@ narvi-server/
 └── VERSION                 # 版本号，与 web/update.js 中 APP_VERSION 一致
 ```
 
+## 飞牛 NAS 一键安装（fpk，推荐）
+
+飞牛 fnOS（x86 架构）可直接使用 [Releases 里的 `narvi-server-v1.0.0-x86.fpk`](https://github.com/sk20032004/narvi-server/releases/latest)，不必自己写 compose：
+
+1. 飞牛桌面 →「应用中心」→ 右上角「设置」→「手动安装应用」→ 选择该 fpk；
+2. 未签名包会提示「未经验证应用」，确认继续即可（正式上架应用中心需飞牛开发者证书签名）；
+3. 装完打开应用，网页端 `http://<NAS IP>:18083`，API 端口 `18081`，数据由飞牛托管在应用共享目录。
+
+- 包内**内置 `server` / `web` / `upscale` 三个 Docker 镜像**，安装过程不需要外网拉取镜像；
+- 若已用下面的 compose 手动部署过，请先 `docker compose down` 再安装，否则 18083 / 18081 端口冲突会导致启动失败（即 `11000` 启动错误）；
+- 超分需要核显 `/dev/dri`；`group_add` 组号 44 / 105 为飞牛常见值，必要时按实际设备调整；
+- Windows / Android 客户端安装包也在同一个 Release 里，可直接下载。
+
+想自己用 Docker 部署、或需要修改数据卷路径映射，看下一节「部署到 NAS」。
+
 ## 部署到 NAS
 
 > ### ⚠️ 部署前必改：Docker 路径映射
