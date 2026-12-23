@@ -1621,7 +1621,7 @@
       '<label class="chip"><input type="checkbox" id="netTls"' + (net.tlsVerify ? ' checked' : '') + '> 校验证书</label>' +
       '<label class="chip"><input type="checkbox" id="netPrivate"' + (net.allowPrivateNetwork ? ' checked' : '') + '> 允许内网</label>' +
       '<button class="btn primary sm" data-v="set-net">保存网络设置</button></div>' +
-      '<div class="set-desc">代理、DoH 与证书校验对插件请求、图片代理与下载任务生效。</div></div>' +
+      '<div class="set-desc">代理、DoH 与证书校验对插件请求、图片代理与下载任务生效。<b>代理留空时跟随服务端容器的系统代理</b>（安装向导里可指定 HTTP_PROXY 环境变量）；也可在此显式填写 http / socks5 地址即时生效，重启后保留。图源 CDN 访问不畅时优先检查这里。</div></div>' +
       '<details class="set-more"><summary>查看服务端完整健康状态</summary><div class="kv">' + healthDetail + '</div></details>';
 
     /* ---------- 存储与缓存 ---------- */
@@ -1708,8 +1708,8 @@
       '<div class="set-block"><div class="set-block-title">登录说明</div><div class="sec-notes">' +
         '<div>· 默认账号 <b>admin</b>，默认密码 <b>admin</b>；首次使用后请尽快在「修改密码」中更换。</div>' +
         '<div>· 登录页勾选「自动登录」后，下次打开页面自动进入，无需再次输入密码；取消勾选则仅在当前标签页会话内保持登录。</div>' +
-        '<div>· 若忘记密码：清除本站点的浏览器数据（localStorage / IndexedDB）即可恢复默认账号 admin / admin，同时会清空浏览器端缓存与显示偏好。</div>' +
-        '<div>· 本登录为网页端访问门禁；breeze-server 接口本身不带鉴权，请勿将服务直接暴露到公网。</div>' +
+        '<div>· 若忘记密码：在「设置 → 通用 → 初始化程序」可恢复默认账号 admin / admin（会同时清空全部数据，建议先导出备份）；凭据保存在 NAS 服务端，清除浏览器数据不会重置密码。</div>' +
+        '<div>· 登录由 breeze-server 统一鉴权：网页入口 18083 与 API 端口 18081 均需登录后访问，插件、图片代理、WebSocket 与下载任务同受保护；请勿将服务直接暴露到公网。</div>' +
       '</div></div>';
 
     /* ---------- 关于（含 GitHub 项目地址与版本更新） ---------- */
@@ -1813,6 +1813,14 @@
     }
     // 5. 浏览器端：IndexedDB 缓存、所有本地存储（登录凭据 / 主题 / 主题色 / 阅读偏好 / 插件目录 / 每周检查基线等）
     await step('web-cache', () => window.BREEZE_CACHE && window.BREEZE_CACHE.clear());
+    // 5.1 服务端权威凭据恢复默认 admin/admin，并让所有会话失效
+    await step('auth', () => {
+      const AU = window.BREEZE_AUTH;
+      return fetch('/api/v1/auth/reset', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Authorization': 'Bearer ' + ((AU && AU.token && AU.token()) || '') }
+      });
+    });
     try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}
     // 6. 回到最初的登录页
     try { location.replace(location.pathname); } catch (_) { location.reload(); }
@@ -2325,7 +2333,7 @@
           if (n1 !== n2) return b.toast('两次输入的新密码不一致', true);
           const AU = window.BREEZE_AUTH;
           if (!AU) return b.toast('登录模块不可用', true);
-          const r = AU.changePassword(cur, n1);
+          const r = await AU.changePassword(cur, n1);
           if (!r || !r.ok) return b.toast((r && r.error) || '修改失败', true);
           b.toast('密码已修改，请妥善保管新密码');
           await b.render();

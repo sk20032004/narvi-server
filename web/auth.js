@@ -1,12 +1,14 @@
-/* Breeze Web 登录与密码管理（网页端访问门禁）
-   - 默认账号 admin / 密码 admin；密码经加盐 SHA-256 散列后保存在当前浏览器 localStorage；
-   - 纯 JS SHA-256，http 环境（无 crypto.subtle）同样可用；
-   - 勾选「自动登录」→ 会话写 localStorage（下次打开免登录）；未勾选 → 会话写 sessionStorage（仅当前标签会话）；
-   - 修改密码后会话 tag 随散列前缀更新，其他浏览器/旧会话自动失效。 */
+/* Breeze Web 登录与密码管理（服务端统一鉴权，1.0.4）
+   - 默认账号 admin / 密码 admin；权威凭据（加盐 SHA-256 摘要）保存在 NAS 服务端 app_meta；
+   - 纯 JS SHA-256，http 环境（无 crypto.subtle）同样可用；网页只算摘要、不发明文密码；
+   - 登录换取服务端会话 token：HttpOnly Cookie（同源 img / WebSocket 自动携带）+ Bearer 副本；
+   - 勾选「自动登录」→ token 写 localStorage + 持久化 Cookie；未勾选 → sessionStorage + 会话 Cookie；
+   - 修改密码同步服务端，其他浏览器/旧会话立即失效。 */
 (function () {
   'use strict';
   const AUTH_KEY = 'breeze.auth.v1';
   const SESSION_KEY = 'breeze.session.v1';
+  const TOKEN_KEY = 'breeze.token.v1';
   const AUTO_KEY = 'breeze.autoLogin';
   const DEFAULT_USER = 'admin';
   const DEFAULT_PASS = 'admin';
@@ -119,61 +121,94 @@
   }
   function saveRecord(r) { return lsSet(AUTH_KEY, JSON.stringify(r)); }
   function autoPref() { return lsGet(AUTO_KEY) !== '0'; }
-  function makeSession(rec, prevToken) {
-    return { u: rec.user, t: prevToken || randHex(16), tag: rec.hash.slice(0, 16), ts: Date.now() };
+  /* ---------- 服务端会话 token ---------- */
+  function token() { return ssGet(TOKEN_KEY) || (autoPref() ? lsGet(TOKEN_KEY) : null); }
+  function setToken(t, auto) {
+    if (!t) return;
+    if (auto) { lsSet(TOKEN_KEY, t); ssDel(TOKEN_KEY); lsSet(AUTO_KEY, '1'); }
+    else { ssSet(TOKEN_KEY, t); lsDel(TOKEN_KEY); lsSet(AUTO_KEY, '0'); }
   }
+  function clearToken() { lsDel(TOKEN_KEY); ssDel(TOKEN_KEY); lsDel(SESSION_KEY); ssDel(SESSION_KEY); }
+  /** 旧版仅用于兼容展示，不再作为登录依据 */
   function session() {
-    const rec = record();
-    const ok = (s) => !!(s && typeof s === 'object' && s.u === rec.user && s.tag === rec.hash.slice(0, 16));
-    let s = null;
-    try { s = JSON.parse(ssGet(SESSION_KEY) || 'null'); } catch (_) {}
-    if (ok(s)) return s;
-    if (autoPref()) {
-      try { s = JSON.parse(lsGet(SESSION_KEY) || 'null'); } catch (_) {}
-      if (ok(s)) return s;
-    }
-    return null;
+    try { return JSON.parse(ssGet(SESSION_KEY) || lsGet(SESSION_KEY) || 'null'); } catch (_) { return null; }
   }
-  function isLoggedIn() { return !!session(); }
-  function login(user, pass, auto) {
-    const rec = record();
+  function isLoggedIn() { return !!token(); }
+
+  /** 服务端权威状态：登录态、账号、salt、是否默认密码（公开接口） */
+  let _statusPromise = null;
+  async function serverStatus() {
+    if (_statusPromise) return _statusPromise;
+    _statusPromise = (async () => {
+      try {
+        const r = await fetch('/api/v1/auth/status', { credentials: 'same-origin' });
+        const d = await r.json();
+        if (d && d.user) {
+          const rec = record();
+          saveRecord({ user: String(d.user), salt: String(d.salt || rec.salt),
+            hash: rec.hash, defaultPwd: !!d.defaultPwd, updatedAt: rec.updatedAt });
+        }
+        return d || null;
+      } catch (_) { return null; }
+      finally { _statusPromise = null; }
+    })();
+    return _statusPromise;
+  }
+  async function login(user, pass, auto) {
     const u = String(user == null ? '' : user).trim();
     const p = String(pass == null ? '' : pass);
-    if (u !== rec.user || sha256Hex(rec.salt + ':' + p) !== rec.hash) {
-      return { ok: false, error: '账号或密码错误，请重试' };
+    const st = await serverStatus();
+    const salt = (st && st.salt) || record().salt;
+    let res, d = null;
+    try {
+      res = await fetch('/api/v1/auth/login', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: u, passHash: sha256Hex(salt + ':' + p), remember: !!auto })
+      });
+      try { d = await res.json(); } catch (_) {}
+    } catch (_) { return { ok: false, error: '无法连接服务端，请检查 NAS 服务状态' }; }
+    if (!res.ok || !d || !d.ok || !d.token) {
+      return { ok: false, error: (d && d.error && d.error.message) || '账号或密码错误，请重试' };
     }
-    const sess = makeSession(rec);
-    if (auto) {
-      lsSet(SESSION_KEY, JSON.stringify(sess)); ssDel(SESSION_KEY); lsSet(AUTO_KEY, '1');
-    } else {
-      ssSet(SESSION_KEY, JSON.stringify(sess)); lsDel(SESSION_KEY); lsSet(AUTO_KEY, '0');
-    }
+    setToken(d.token, !!auto);
     return { ok: true };
   }
-  function logout() { lsDel(SESSION_KEY); ssDel(SESSION_KEY); }
-  function changePassword(cur, next) {
-    const rec = record();
-    if (sha256Hex(rec.salt + ':' + String(cur == null ? '' : cur)) !== rec.hash) {
-      return { ok: false, error: '当前密码不正确' };
-    }
+  async function logout() {
+    try {
+      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch (_) {}
+    clearToken();
+  }
+  /** 401 时本地清理，不再发请求；回到登录页且不自动重登 */
+  function logoutLocal() { clearToken(); }
+  async function changePassword(cur, next) {
     const np = String(next == null ? '' : next);
     if (np.length < 4) return { ok: false, error: '新密码至少需要 4 位' };
     if (np.length > 64) return { ok: false, error: '新密码不能超过 64 位' };
     if (np === String(cur == null ? '' : cur)) return { ok: false, error: '新密码不能与当前密码相同' };
-    const prev = session();
-    const inLocal = !!lsGet(SESSION_KEY), inSess = !!ssGet(SESSION_KEY);
-    const salt = randHex(16);
-    const nr = {
-      user: rec.user, salt: salt, hash: sha256Hex(salt + ':' + np),
-      defaultPwd: np === DEFAULT_PASS, updatedAt: Date.now()
-    };
-    if (!saveRecord(nr)) return { ok: false, error: '无法保存到浏览器存储（localStorage 不可用）' };
-    if (prev) {
-      // 当前会话换用新 tag 保持登录；其他浏览器/旧会话因 tag 不匹配自动失效
-      const sess = makeSession(nr, prev.t);
-      if (inLocal) lsSet(SESSION_KEY, JSON.stringify(sess));
-      else if (inSess) ssSet(SESSION_KEY, JSON.stringify(sess));
+    const st = await serverStatus();
+    const salt = (st && st.salt) || record().salt;
+    const curHash = sha256Hex(salt + ':' + String(cur == null ? '' : cur));
+    const newSalt = randHex(16);
+    const newHash = sha256Hex(newSalt + ':' + np);
+    let res, d = null;
+    try {
+      res = await fetch('/api/v1/auth/password', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (token() || '') },
+        body: JSON.stringify({ curHash, newSalt, newHash })
+      });
+      try { d = await res.json(); } catch (_) {}
+    } catch (_) { return { ok: false, error: '无法连接服务端，请检查 NAS 服务状态' }; }
+    if (!res.ok || !d || !d.ok) {
+      return { ok: false, error: (d && d.error && d.error.message) || '修改失败' };
     }
+    const rec = record();
+    const nr = { user: rec.user, salt: newSalt, hash: newHash,
+      defaultPwd: np === DEFAULT_PASS, updatedAt: Date.now() };
+    saveRecord(nr);
+    if (d.token) setToken(d.token, autoPref());
     return { ok: true, record: nr };
   }
 
@@ -184,6 +219,6 @@
       const r = record();
       return String(u == null ? '' : u).trim() === r.user && sha256Hex(r.salt + ':' + String(p == null ? '' : p)) === r.hash;
     },
-    autoPref, login, logout, isLoggedIn, session, changePassword
+    token, autoPref, login, logout, logoutLocal, isLoggedIn, session, changePassword, serverStatus
   };
 })();

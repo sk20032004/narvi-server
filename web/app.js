@@ -162,13 +162,18 @@
       eye.innerHTML = icon(show ? 'eye-off' : 'eye');
       passEl.focus();
     };
-    form.onsubmit = (e) => {
+    form.onsubmit = async (e) => {
       e.preventDefault();
       errEl.classList.remove('show');
       const u = (userEl.value || '').trim() || AUTH.DEFAULT_USER;
       const p = passEl.value || '';
       if (!p) return fail('请输入密码');
-      const r = AUTH.login(u, p, !!autoEl.checked);
+      const btn = document.getElementById('loginBtn');
+      if (btn) { btn.disabled = true; btn.textContent = '登录中…'; }
+      let r;
+      try { r = await AUTH.login(u, p, !!autoEl.checked); }
+      catch (_) { r = { ok: false, error: '无法连接服务端，请检查 NAS 服务状态' }; }
+      if (btn) { btn.disabled = false; btn.textContent = '登 录'; }
       if (!r || !r.ok) return fail((r && r.error) || '登录失败，请重试');
       if (window.BREEZE_WALLPAPER) window.BREEZE_WALLPAPER.detach();
       wrap.remove();
@@ -178,8 +183,8 @@
     };
     setTimeout(() => { try { passEl.focus(); } catch (_) {} }, 80);
   }
-  function logout() {
-    if (AUTH) AUTH.logout();
+  async function logout() {
+    if (AUTH) { try { await AUTH.logout(); } catch (_) {} }
     location.reload();
   }
 
@@ -663,9 +668,17 @@
       if (c) c.innerHTML = errorBox(e);
     }
   }
+  // 服务端会话失效（改密码 / 过期 / 直连端口无凭据）→ 回到登录页，不自动重登
+  window.addEventListener('breeze:unauthorized', () => {
+    if (AUTH && AUTH.logoutLocal) AUTH.logoutLocal();
+    document.documentElement.classList.add('app-locked');
+    showLogin();
+  });
   function boot() {
     if (AUTH && AUTH.isLoggedIn()) {
       document.documentElement.classList.remove('app-locked');
+      // 后台校正服务端权威账号 / salt，失败不影响启动，由首个 401 兜底
+      if (AUTH.serverStatus) AUTH.serverStatus().catch(() => {});
       startApp();
     } else {
       showLogin();

@@ -4,7 +4,12 @@
   const BASE = '/api/v1';
 
   async function req(path, opts = {}) {
-    const init = { method: opts.method || 'GET', headers: {} };
+    const init = { method: opts.method || 'GET', headers: {}, credentials: 'same-origin' };
+    // 服务端统一鉴权：同源请求自动带 HttpOnly Cookie，这里再带一份 Bearer 副本，
+    // 兼容 WebView / Electron 等跨源壳与直连 18081 端口的场景。
+    const AU = window.BREEZE_AUTH;
+    const tk = AU && AU.token ? AU.token() : null;
+    if (tk) init.headers['Authorization'] = 'Bearer ' + tk;
     if (opts.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body);
@@ -22,6 +27,9 @@
     }
     let data = null;
     try { data = await res.json(); } catch (_) { data = null; }
+    if (res.status === 401) {
+      try { window.dispatchEvent(new CustomEvent('breeze:unauthorized')); } catch (_) {}
+    }
     if (!res.ok) {
       const msg = data && data.error && data.error.message ? data.error.message : await errText(res);
       const err = new Error(msg || ('HTTP ' + res.status));
@@ -140,7 +148,11 @@
     // ---- WebSocket ----
     ws(onEvent, onState) {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const socket = new WebSocket(proto + '://' + location.host + BASE + '/ws');
+      // WebSocket 握手不能自定义 header：同源靠 Cookie，跨源壳补一个 token 查询参数
+      const AU = window.BREEZE_AUTH;
+      const tk = AU && AU.token ? AU.token() : null;
+      const socket = new WebSocket(proto + '://' + location.host + BASE + '/ws' +
+        (tk ? '?token=' + encodeURIComponent(tk) : ''));
       socket.onopen = () => onState && onState(true);
       socket.onclose = () => onState && onState(false);
       socket.onerror = () => onState && onState(false);

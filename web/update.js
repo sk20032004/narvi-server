@@ -14,7 +14,7 @@
   const SILENT_KEY = 'breeze.appUpdate.silent';
   const CHECK_MS = 6 * 3600 * 1000;   // 静默检查周期：6 小时
   const RETRY_MS = 30 * 60 * 1000;    // 失败退避：30 分钟
-  const APP_VERSION = '1.0.0';        // 与仓库根目录 VERSION 保持一致
+  const APP_VERSION = '1.0.4';        // 与仓库根目录 VERSION 保持一致
 
   let _st = null;
   let _running = null;
