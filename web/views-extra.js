@@ -1,4 +1,4 @@
-/* 下载管理（新增）/ 漫画墙（已下载漫画本地观看）/ 书架 / 插件商城 / 设置（含安全） */
+/* 下载管理（新增）/ 漫画墙（已下载漫画本地观看）/ 书架 / 插件管理（仅手动导入）/ 设置（含安全） */
 (function () {
   'use strict';
   const V = window.BREEZE_VIEWS;
@@ -723,9 +723,10 @@
       '<div class="row" style="margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:8px">' + tabs + '</div>' + cards;
   };
 
-  /* ==================== 插件商城 / 插件管理 ==================== */
-  /* 目录：内置快照 catalog.js + 服务端 /plugins/cloud-list 联网刷新（本地缓存 6 小时）
-     安装：服务端代下脚本（npm/jsDelivr 镜像链、GitHub Release 走 gh-proxy 链并解 brotli）→ inspect → install */
+  /* ==================== 插件管理（仅手动导入） ==================== */
+  /* Narvi 1.0.4 合规改造：应用不内置、不分发、不推荐任何第三方插件或内容源目录，
+     也不联网拉取或检查任何云端插件列表。插件脚本完全由用户自行获取并手动上传，
+     安装链路：本地文件 / 脚本 URL（服务端代抓）→ inspect → install。 */
   const JSDELIVR_MIRRORS = [
     'https://jsdelivr.topthink.com/', 'https://cdn.jsdmirror.com/', 'https://cdn.jsdmirror.cn/',
     'https://www.webcache.cn/', 'https://jsd.onmicrosoft.cn/', 'https://cdn.jsdelivr.net/'
@@ -780,51 +781,13 @@
       creator: creator
     };
   }
-  function seedCatalog() {
-    const raw = Array.isArray(window.BREEZE_PLUGIN_CATALOG) ? window.BREEZE_PLUGIN_CATALOG : [];
-    return raw.map(catNormalize).filter(x => x && x.uuid);
-  }
-  function mergeCatalog(live) {
-    const seen = {};
-    const out = [];
-    (live || []).forEach(x => { if (x && x.uuid && !seen[x.uuid]) { seen[x.uuid] = 1; out.push(x); } });
-    seedCatalog().forEach(x => { if (x && x.uuid && !seen[x.uuid]) { seen[x.uuid] = 1; out.push(x); } });
-    return out;
-  }
-  function getCatalog() { return _catalog || { items: mergeCatalog([]), source: 'builtin', live: false, ts: Date.now(), error: '' }; }
-  function catalogByUuid(uuid) { return getCatalog().items.filter(x => x.uuid === uuid)[0] || null; }
+  /* 目录能力已移除：保留同名空实现，避免旧缓存 / 旧事件调用报错 */
+  function seedCatalog() { return []; }
+  function mergeCatalog() { return []; }
+  function getCatalog() { return { items: [], source: 'none', live: false, ts: Date.now(), error: '' }; }
+  function catalogByUuid() { return null; }
   function installedByUuid(uuid) { return _plInstalled.filter(p => p.uuid === uuid)[0] || null; }
-
-  function readCachedCatalog() {
-    try {
-      const c = JSON.parse(localStorage.getItem(CATALOG_KEY) || 'null');
-      if (c && Array.isArray(c.items) && c.items.length && Date.now() - Number(c.ts || 0) < CATALOG_TTL) return c;
-    } catch (_) {}
-    return null;
-  }
-  async function loadCatalog(force) {
-    if (!force && _catalog && Date.now() - (_catalog.ts || 0) < 5 * 60 * 1000) return _catalog;
-    if (!force) {
-      const cached = readCachedCatalog();
-      if (cached) {
-        _catalog = { items: mergeCatalog(cached.items.map(catNormalize)), source: cached.source || 'cloud', live: true, ts: Number(cached.ts) || Date.now(), error: '' };
-        return _catalog;
-      }
-    }
-    const fallback = _catalog || { items: mergeCatalog([]), source: 'builtin', live: false, ts: 0, error: '' };
-    try {
-      const r = await withTimeout(A.cloudList(), 12000, '请求超时');
-      const raw = r && r.payload;
-      const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      const live = (Array.isArray(arr) ? arr : []).map(catNormalize).filter(x => x && x.uuid);
-      if (!live.length) throw new Error('云端插件列表为空');
-      _catalog = { items: mergeCatalog(live), source: (r && r.url) || 'cloud', live: true, ts: Date.now(), error: '' };
-      try { localStorage.setItem(CATALOG_KEY, JSON.stringify({ ts: _catalog.ts, source: _catalog.source, items: live })); } catch (_) {}
-    } catch (e) {
-      _catalog = { items: fallback.items, source: fallback.source, live: fallback.live, ts: Date.now(), error: (e && e.message) || String(e) };
-    }
-    return _catalog;
-  }
+  async function loadCatalog() { return getCatalog(); }
   async function fetchInstalled() {
     let all = [];
     try { const r = await A.plugins(); all = (r && (r.plugins || r.items)) || (Array.isArray(r) ? r : []); } catch (_) {}
@@ -833,143 +796,19 @@
     return _plInstalled;
   }
 
-  /* ---------- 每周检查 Breeze 原项目插件列表：发现新增插件 / 插件更新时在插件商城最前提示 ----------
-     记录：lastCheck（上次检查时间，7 天一次）、baseline（上周版本基线）、added / updated（本次差异）、unread（侧栏红点） */
-  const WEEKLY_KEY = 'breeze.pluginWeekly.v1';
-  const WEEK_MS = 7 * 24 * 3600 * 1000;
-  const WEEKLY_RETRY = 3600 * 1000;
-  let _weekly = null;
-  let _weeklyRunning = null;
-
-  function catMapOf(items) {
-    const m = {};
-    (items || []).forEach(x => { if (x && x.uuid) m[x.uuid] = String(x.version || ''); });
-    return m;
-  }
-  function readWeekly() {
-    try {
-      const w = JSON.parse(localStorage.getItem(WEEKLY_KEY) || 'null');
-      if (w && typeof w === 'object' && w.baseline && typeof w.baseline === 'object') {
-        if (!Array.isArray(w.added)) w.added = [];
-        if (!Array.isArray(w.updated)) w.updated = [];
-        return w;
-      }
-    } catch (_) {}
-    return null;
-  }
-  function saveWeekly(w) {
-    _weekly = w;
-    try { localStorage.setItem(WEEKLY_KEY, JSON.stringify(w)); } catch (_) {}
-    updatePluginNavDot();
-  }
-  function weeklyState() {
-    if (!_weekly) _weekly = readWeekly();
-    return _weekly;
-  }
-  function weeklyMarks() {
-    const w = weeklyState();
-    const added = {}, updated = {};
-    if (w && w.ok) {
-      (w.added || []).forEach(x => { if (x && x.uuid) added[x.uuid] = x; });
-      (w.updated || []).forEach(x => { if (x && x.uuid) updated[x.uuid] = x; });
-    }
-    return { added: added, updated: updated, w: w };
-  }
-  async function fetchLivePluginList() {
-    const r = await withTimeout(A.cloudList(), 15000, '请求超时');
-    const raw = r && r.payload;
-    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    const items = (Array.isArray(arr) ? arr : []).map(catNormalize).filter(x => x && x.uuid);
-    if (!items.length) throw new Error('云端插件列表为空');
-    return { items: items, source: (r && r.url) || 'cloud' };
-  }
-  function diffWeekly(liveItems, baseline) {
-    const added = [], updated = [];
-    liveItems.forEach(it => {
-      if (!Object.prototype.hasOwnProperty.call(baseline, it.uuid)) {
-        added.push({ uuid: it.uuid, name: it.name || it.uuid, version: it.version || '', repo: it.repo || '' });
-      } else if (cmpVer(it.version, baseline[it.uuid]) > 0) {
-        updated.push({ uuid: it.uuid, name: it.name || it.uuid, version: it.version || '', from: baseline[it.uuid] || '', repo: it.repo || '' });
-      }
-    });
-    return { added: added, updated: updated };
-  }
-  async function weeklyCheck(force) {
-    const now = Date.now();
-    const prev = weeklyState();
-    if (!force && prev && prev.lastCheck && (now - prev.lastCheck) < WEEK_MS) return prev;
-    if (!force && prev && prev.retryAt && now < prev.retryAt) return prev;
-    if (_weeklyRunning) return _weeklyRunning;
-    _weeklyRunning = (async () => {
-      const baseline = (prev && prev.baseline) ? prev.baseline : catMapOf(seedCatalog());
-      try {
-        const live = await fetchLivePluginList();
-        const d = diffWeekly(live.items, baseline);
-        const w = {
-          lastCheck: now, checkedAt: now, ok: true, error: '', retryAt: 0, source: live.source,
-          baseline: catMapOf(live.items), added: d.added, updated: d.updated,
-          total: live.items.length, unread: (d.added.length + d.updated.length) > 0
-        };
-        saveWeekly(w);
-        return w;
-      } catch (e) {
-        const w = Object.assign({}, prev || {
-          lastCheck: 0, checkedAt: 0, added: [], updated: [], total: 0, unread: false, baseline: baseline
-        }, { ok: false, error: (e && e.message) || String(e), retryAt: Date.now() + WEEKLY_RETRY });
-        saveWeekly(w);
-        return w;
-      } finally { _weeklyRunning = null; }
-    })();
-    return _weeklyRunning;
-  }
-  function weeklyUnreadCount(w) {
-    if (!w || !w.ok || !w.unread) return 0;
-    return ((w.added || []).length + (w.updated || []).length);
-  }
+  /* ---------- 云端插件目录 / 每周检查已停用（Narvi 1.0.4 合规改造） ----------
+     应用不联网拉取任何第三方插件列表，也不做每周检查；以下同名空实现仅用于兼容旧客户端调用。 */
+  function weeklyState() { return null; }
+  function weeklyMarks() { return { added: {}, updated: {}, w: null }; }
+  function weeklyBannerHtml() { return ''; }
+  function weeklySourceSuffix() { return ''; }
+  function weeklyUnreadCount() { return 0; }
+  function weeklyCheck() { return Promise.resolve(null); }
   function updatePluginNavDot() {
-    const n = weeklyUnreadCount(weeklyState());
     document.querySelectorAll('.sidebar .nav-item[data-nav="plugins"]').forEach(btn => {
-      btn.classList.toggle('has-news', n > 0);
-      if (n > 0) btn.setAttribute('data-news', String(n)); else btn.removeAttribute('data-news');
+      btn.classList.remove('has-news');
+      btn.removeAttribute('data-news');
     });
-  }
-  function weeklyBannerHtml(w) {
-    if (!w || !w.ok) return '';
-    const added = w.added || [], updated = w.updated || [];
-    if (!added.length && !updated.length) return '';
-    const b = B();
-    const chip = (x, kind) => '<button class="pl-week-item ' + kind + '" data-v="pl-weekly-focus" data-uuid="' + esc(x.uuid) + '" title="定位到「' + esc(x.name || x.uuid) + '」">' +
-      '<span class="pl-week-name">' + esc(x.name || x.uuid) + '</span>' +
-      (kind === 'new'
-        ? '<span class="pl-week-ver">v' + esc(x.version || '-') + '</span>'
-        : '<span class="pl-week-ver">v' + esc(x.from || '-') + ' → v' + esc(x.version || '-') + '</span>') +
-      '</button>';
-    return '<div class="pl-weekly" id="plWeekly">' +
-      '<div class="pl-weekly-head">' +
-        '<span class="pl-weekly-ico">' + b.icon('store') + '</span>' +
-        '<div class="pl-weekly-title"><b>本周 Breeze 插件动态</b>' +
-          '<span>每周自动检查原项目插件列表 · 上次检查 ' + esc(b.fmtTime(w.checkedAt || w.lastCheck)) + '</span></div>' +
-        '<div class="pl-weekly-counts">' +
-          (added.length ? '<span class="badge new">新增 ' + added.length + ' 款</span>' : '') +
-          (updated.length ? '<span class="badge upd">更新 ' + updated.length + ' 款</span>' : '') +
-        '</div>' +
-        '<button class="btn sm" data-v="pl-weekly-check">' + b.icon('refresh') + '立即检查</button>' +
-      '</div>' +
-      '<div class="pl-weekly-lists">' +
-        (added.length ? '<div class="pl-week-group"><span class="pl-week-tag new">新增插件</span><div class="pl-week-items">' + added.map(x => chip(x, 'new')).join('') + '</div></div>' : '') +
-        (updated.length ? '<div class="pl-week-group"><span class="pl-week-tag upd">插件更新</span><div class="pl-week-items">' + updated.map(x => chip(x, 'upd')).join('') + '</div></div>' : '') +
-      '</div>' +
-      '<div class="pl-weekly-foot">以上为原项目本周新增 / 更新的插件，已置顶显示在下方列表最前；点击条目可定位到对应插件。</div>' +
-    '</div>';
-  }
-  function weeklySourceSuffix(w) {
-    if (!w) return '';
-    if (w.ok && w.lastCheck) {
-      const left = w.lastCheck + WEEK_MS - Date.now();
-      return ' · 每周检查原项目：上次 ' + B().fmtTime(w.lastCheck) + (left > 0 ? '（约 ' + Math.max(1, Math.ceil(left / 86400000)) + ' 天后再次检查）' : '');
-    }
-    if (w.error) return ' · 每周检查失败：' + w.error;
-    return '';
   }
 
   /* ---------- 插件脚本下载（全部经服务端代理，解决 CORS / 代理 / brotli） ---------- */
@@ -1190,7 +1029,7 @@
     const updCount = items.filter(x => { const i = instMap[x.uuid]; return !!(i && x.version && (!i.version || cmpVer(x.version, i.version) > 0)); }).length;
     const filters = [['all', '全部', items.length], ['uninstalled', '未安装', items.length - instCount], ['installed', '已安装', instCount], ['updatable', '可更新', updCount]];
     const chips = filters.map(f => '<button class="pl-chip' + (_plFilter === f[0] ? ' active' : '') + '" data-v="pl-filter" data-filter="' + f[0] + '">' + f[1] + '<i>' + f[2] + '</i></button>').join('');
-    const src = cat && cat.live ? '目录来源：Breeze 官方插件列表（已联网刷新）' : '目录来源：内置插件目录快照（离线）';
+    const src = '本应用不提供在线插件目录';
     return weeklyBannerHtml(w) + '<div class="pl-tool">' +
       '<div class="pl-search">' + b.icon('search') + '<input id="plSearch" placeholder="搜索插件名称 / 作者 / 简介" value="' + esc(_plQuery) + '" autocomplete="off" spellcheck="false"></div>' +
       '<div class="pl-filters">' + chips + '</div>' +
@@ -1214,10 +1053,10 @@
       '<span class="pl-tool-actions"><button class="btn sm primary" data-v="pl-install">＋ 手动安装插件</button>' +
       '<button class="btn sm" data-v="pl-refresh">' + b.icon('refresh') + '刷新</button></span></div>' +
       '<div class="pl-source">共 ' + installed.length + ' 款已安装插件 · 支持启用 / 停用、配置、检查更新与卸载</div>';
-    if (!installed.length) return tool + b.empty('尚未安装任何插件，切到「插件商城」挑选需要的图源，或用「手动上传」安装本地插件脚本');
+    if (!installed.length) return tool + b.empty('尚未安装任何插件，请使用「手动上传」导入你自行获取的插件脚本');
     return tool + '<div class="pl-grid" id="plInsGrid">' + installed.map(installedCard).join('') + '</div>' +
       '<div id="plInsEmpty" class="empty hidden">没有找到匹配的插件，换个关键词或筛选条件试试</div>' +
-      '<div class="pl-tip">提示：支持通过脚本 URL、粘贴 bundle.cjs 内容或「手动上传」本地脚本安装第三方插件；「检查更新」会按插件的 npm / GitHub 发布通道查询最新版本。</div>';
+      '<div class="pl-tip">提示：插件由你自行获取，可通过脚本 URL、粘贴脚本内容或「手动上传」导入；「检查更新」会按插件自带的发布通道查询最新版本。</div>';
   }
   function uploadTabHtml() {
     const b = B();
@@ -1225,7 +1064,7 @@
       '<div class="pl-upload-drop" data-v="pl-upload-pick" role="button" tabindex="0" title="点击选择插件脚本文件">' +
         b.icon('file') +
         '<div class="pl-upload-t">点击选择，或将插件脚本文件拖到这里</div>' +
-        '<div class="pl-upload-d">支持 .js / .cjs / .mjs / .txt 纯文本脚本（原项目 npm 包中的 dist/*.bundle.cjs）</div>' +
+        '<div class="pl-upload-d">支持 .js / .cjs / .mjs / .txt 纯文本脚本（CommonJS bundle，如 dist/*.bundle.cjs）</div>' +
       '</div>' +
       '<input type="file" id="plUploadFile" accept=".js,.cjs,.mjs,.txt,text/javascript,application/javascript" hidden>' +
       '<div id="plUploadInfo" class="pl-upload-info"></div>' +
@@ -1233,7 +1072,8 @@
         '<button class="btn" data-v="pl-upload-inspect">解析信息</button>' +
         '<button class="btn primary" data-v="pl-upload-install">安装插件</button>' +
       '</div>' +
-      '<div class="pl-tip">插件格式：原 Breeze 插件的 CommonJS bundle，导出对象的 <code>getInfo()</code> 需返回 <code>{ uuid, name, version, describe, ... }</code>。服务端会在隔离运行时中执行 getInfo 校验，解析成功后才会安装；同一 uuid 再次上传会覆盖更新。暂不支持直接上传 .br 压缩文件，请先解压为 .cjs。</div>' +
+      '<div class="pl-tip"><b>合规说明</b>：本应用不内置、不分发、不推荐任何第三方插件或内容源，也不联网拉取插件目录。插件由用户自行提供并自行判断其来源合法性与内容，开发者不对第三方插件的内容、版权与合规性负责。请在遵守所在地法律法规的前提下使用。</div>' +
+      '<div class="pl-tip">插件格式：CommonJS bundle，导出对象的 <code>getInfo()</code> 需返回 <code>{ uuid, name, version, describe, ... }</code>。服务端会在隔离运行时中执行 getInfo 校验，解析成功后才会安装；同一 uuid 再次上传会覆盖更新。暂不支持直接上传 .br 压缩文件，请先解压为 .cjs。</div>' +
     '</div>';
   }
   async function loadUploadFile(file) {
@@ -1259,44 +1099,25 @@
   V.plugins = async function () {
     const b = B();
     const installed = await fetchInstalled();
-    const tab = ['installed', 'store', 'upload'].includes(_plTab) ? _plTab : 'installed';
-    let cat = null, weekly = null;
-    const weeklyPromise = weeklyCheck(false);
-    if (tab === 'store') {
-      const res = await Promise.all([weeklyPromise, loadCatalog(false)]);
-      weekly = res[0];
-      cat = res[1];
-      if (weekly && weekly.ok && weekly.unread) {
-        weekly.unread = false;
-        saveWeekly(weekly);
-      }
-      updatePluginNavDot();
-    } else {
-      // 默认进入「已安装」时也要做每周检查，红点保留到用户打开商城后再清除
-      weekly = await weeklyPromise;
-      updatePluginNavDot();
-    }
-    const instMap = {};
-    installed.forEach(p => { instMap[p.uuid] = p; });
+    const tab = ['installed', 'upload'].includes(_plTab) ? _plTab : 'installed';
+    updatePluginNavDot();
     const tabs = '<div class="pl-tabs">' +
       '<button class="pl-tab' + (tab === 'installed' ? ' active' : '') + '" data-v="pl-tab" data-tab="installed">' + b.icon('plugins') + '已安装<span class="pl-count">' + installed.length + '</span></button>' +
-      '<button class="pl-tab' + (tab === 'store' ? ' active' : '') + '" data-v="pl-tab" data-tab="store">' + b.icon('store') + '插件商城</button>' +
       '<button class="pl-tab' + (tab === 'upload' ? ' active' : '') + '" data-v="pl-tab" data-tab="upload">' + b.icon('file') + '手动上传</button>' +
       '</div>';
     const head = '<div class="pl-head"><div><h2>' +
-      ({ installed: '已安装插件', store: '插件商城', upload: '手动上传插件' }[tab]) + '</h2>' +
-      '<div class="pl-sub">' + (tab === 'store'
-        ? 'Breeze 内置图源目录（共 ' + ((cat && cat.items) || []).length + ' 款），按需安装；每周自动检查原项目是否新增插件或有更新，发现后会在商城最前展示。'
-        : tab === 'upload'
-          ? '上传原 Breeze 插件的 bundle.cjs 脚本文件，服务端解析 getInfo 校验后即可安装，支持覆盖更新。'
-          : '管理已安装的图源插件：启用 / 停用、配置、检查更新与卸载。') + '</div></div>' + tabs + '</div>';
+      ({ installed: '已安装插件', upload: '手动上传插件' }[tab]) + '</h2>' +
+      '<div class="pl-sub">' + (tab === 'upload'
+        ? '上传你自行获取的插件脚本（bundle.cjs），服务端解析 getInfo 校验后即可安装，支持覆盖更新。'
+        : '管理已安装的插件：启用 / 停用、配置、检查更新与卸载。') + '</div></div>' + tabs + '</div>' +
+      '<div class="pl-tip" style="margin-bottom:12px"><b>合规说明</b>：本应用不内置、不分发、不推荐任何第三方插件或内容源，也不联网拉取插件目录；插件由用户自行提供，开发者不对第三方插件内容负责。</div>';
     if (tab === 'installed') return head + installedTabHtml(installed);
-    if (tab === 'upload') return head + uploadTabHtml();
-    return head + storeTabHtml(cat, instMap);
+    return head + uploadTabHtml();
   };
 
-  V.pluginsWeeklyEnsure = function (force) { return weeklyCheck(!!force); };
-  V.pluginsWeeklyState = function () { return weeklyState(); };
+  /* 兼容旧客户端/旧缓存调用：不再产生任何联网检查 */
+  V.pluginsWeeklyEnsure = function () { return Promise.resolve(null); };
+  V.pluginsWeeklyState = function () { return null; };
   V.pluginsWeeklyRefreshNav = function () { updatePluginNavDot(); };
 
   function openInstallModal() {
@@ -1621,7 +1442,7 @@
       '<label class="chip"><input type="checkbox" id="netTls"' + (net.tlsVerify ? ' checked' : '') + '> 校验证书</label>' +
       '<label class="chip"><input type="checkbox" id="netPrivate"' + (net.allowPrivateNetwork ? ' checked' : '') + '> 允许内网</label>' +
       '<button class="btn primary sm" data-v="set-net">保存网络设置</button></div>' +
-      '<div class="set-desc">代理、DoH 与证书校验对插件请求、图片代理与下载任务生效。<b>代理留空时跟随服务端容器的系统代理</b>（安装向导里可指定 HTTP_PROXY 环境变量）；也可在此显式填写 http / socks5 地址即时生效，重启后保留。图源 CDN 访问不畅时优先检查这里。</div></div>' +
+      '<div class="set-desc">代理、DoH 与证书校验对插件请求、图片代理与下载任务生效。<b>代理留空时跟随服务端容器的系统代理</b>（安装向导里可指定 HTTP_PROXY 环境变量）；也可在此显式填写 http / socks5 地址即时生效，重启后保留。访问外部 CDN、脚本 URL 安装插件或后续下载超分模型等联网操作，建议先配置可用代理（飞牛 NAS 可安装 Clash for fnOS）。</div></div>' +
       '<details class="set-more"><summary>查看服务端完整健康状态</summary><div class="kv">' + healthDetail + '</div></details>';
 
     /* ---------- 存储与缓存 ---------- */
@@ -1752,7 +1573,6 @@
       '</div>' +
       '<div class="row" style="margin-top:14px">' +
       '<a class="btn sm" href="' + esc(U ? U.REPO_URL : '#') + '" target="_blank" rel="noopener">GitHub 项目主页</a>' +
-      '<a class="btn sm" href="https://github.com/breeze-project-org/Breeze-plugin-list" target="_blank" rel="noopener">官方插件目录</a>' +
       '</div></div>' +
       '<div class="set-block"><div class="set-block-title">版本更新</div>' +
         updCard +
@@ -2078,7 +1898,7 @@
         }
         case 'pl-refresh': await b.render(); break;
         case 'pl-tab':
-          _plTab = ['installed', 'store', 'upload'].includes(ds.tab) ? ds.tab : 'installed';
+          _plTab = ['installed', 'upload'].includes(ds.tab) ? ds.tab : 'installed';
           await b.render(); break;
         case 'pl-filter':
           _plFilter = ds.filter || 'all';
@@ -2107,30 +1927,15 @@
           }
           break;
         }
-        case 'pl-weekly-check': {
-          if (el) el.disabled = true;
-          b.toast('正在检查原项目 Breeze 插件列表…');
-          const w = await weeklyCheck(true);
-          if (w && w.ok) {
-            const n = (w.added || []).length, u = (w.updated || []).length;
-            b.toast((n || u) ? ('检查完成：发现新增 ' + n + ' 款、更新 ' + u + ' 款') : '检查完成：原项目暂无新增或更新插件');
-          } else {
-            b.toast('检查失败：' + ((w && w.error) || '网络异常'), true);
-          }
-          await b.render();
+        case 'pl-weekly-check':
+          b.toast('本应用不联网检查或拉取任何第三方插件列表，请使用「手动上传」导入插件脚本', true);
           break;
-        }
-        case 'pl-catalog-refresh': {
-          if (el) el.disabled = true;
-          b.toast('正在刷新插件目录…');
-          await loadCatalog(true);
-          await b.render();
-          b.toast((_catalog && !_catalog.error) ? '插件目录已刷新（共 ' + _catalog.items.length + ' 款）' : '在线刷新失败，继续使用内置目录', !!(_catalog && _catalog.error));
+        case 'pl-catalog-refresh':
+          b.toast('本应用不提供在线插件目录，请使用「手动上传」导入插件脚本', true);
           break;
-        }
         case 'pl-install-catalog': {
           const cat = catalogByUuid(ds.uuid);
-          if (!cat) return b.toast('目录中没有该插件：' + ds.uuid, true);
+          if (!cat) return b.toast('本应用不提供插件目录，请使用「手动上传」导入插件脚本', true);
           _plBusy = ds.uuid;
           if (el) { el.disabled = true; el.textContent = '处理中…'; }
           try {
@@ -2397,7 +2202,7 @@
         case 'set-reset': {
           const ok = await b.confirm({
             title: '初始化程序',
-            message: '确定将程序恢复到最初状态吗？将清空：浏览器端全部设置与缓存（登录密码、主题色、阅读偏好、插件目录与每周检查基线等）、服务端收藏 / 历史 / 书架记录、全部下载任务与已下载漫画文件、超分任务与历史；密码恢复为 admin / admin，已安装插件保留。此操作不可撤销，建议先导出完整备份。',
+            message: '确定将程序恢复到最初状态吗？将清空：浏览器端全部设置与缓存（登录密码、主题色、阅读偏好等）、服务端收藏 / 历史 / 书架记录、全部下载任务与已下载漫画文件、超分任务与历史；密码恢复为 admin / admin，已安装插件保留。此操作不可撤销，建议先导出完整备份。',
             okText: '确认初始化'
           });
           if (!ok) break;

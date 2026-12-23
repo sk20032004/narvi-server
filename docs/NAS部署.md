@@ -3,7 +3,7 @@
 本文给出在飞牛 NAS（或任意支持 Docker Compose 的 x86 主机）上部署 narvi-server 的完整编排与步骤。
 **发布仓库已处于出厂默认状态**：不含 `.env`、不含 `data/` 数据卷、不含任何账号配置、备份、缓存、日志与真实内网地址。
 
-> **另一种更省事的方式**：飞牛 fnOS 可直接安装 [Releases 中的 `narvi-server-v1.0.4-x86-signed.fpk`](https://github.com/sk20032004/narvi-server/releases/latest)，包内已内置三个镜像，无需 compose、无需外网拉取；安装向导的数据目录**留空即默认应用目录**，也可自定义绝对路径，另有可选的「系统代理」地址（留空直连）；首次安装不预置插件，需到插件商城自行安装；服务端统一鉴权，网页入口与 API 端口同一登录态。已手动部署过的话先 `docker compose down` 再装，避免 18083 / 18081 端口冲突。本文下面讲的是手动 Docker 部署方式。
+> **另一种更省事的方式**：飞牛 fnOS 可直接安装 [Releases 中的 `narvi-server-v1.0.4-x86-signed.fpk`](https://github.com/sk20032004/narvi-server/releases/latest)，包内已内置三个镜像，无需 compose、无需外网拉取；安装向导的数据目录**留空即默认应用目录**，也可自定义绝对路径，另有「系统代理（建议配置）」地址与 [Clash for fnOS](https://github.com/chenpingonline/Clash-for-fnos) 项目链接（留空直连，但封面 / 插件 CDN 直连常不通）；应用不内置 / 不分发任何插件或内容源，插件需用户自行获取后在「插件 → 手动上传」导入；服务端统一鉴权，网页入口与 API 端口同一登录态。已手动部署过的话先 `docker compose down` 再装，避免 18083 / 18081 端口冲突。本文下面讲的是手动 Docker 部署方式。
 
 ---
 

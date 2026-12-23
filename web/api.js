@@ -101,7 +101,6 @@
     imageUrl: (uuid, url, deobfuscate, chapterId) =>
       BASE + '/plugins/' + encodeURIComponent(uuid) + '/image' + q({ url, deobfuscate, chapterId, timeoutMs: 30000, v: 2 }),
     fetchUrl: (d) => req('/plugins/fetch-url', { method: 'POST', body: d }),
-    cloudList: (sourceUrl) => req('/plugins/cloud-list' + q({ sourceUrl })),
     checkUpdate: (d) => req('/plugins/check-update', { method: 'POST', body: d }),
     inspectPlugin: (script) => req('/plugins/inspect', { method: 'POST', body: { script } }),
 
