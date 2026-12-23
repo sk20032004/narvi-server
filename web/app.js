@@ -564,6 +564,14 @@
         clearTimeout(onWsEvent.__wallT);
         onWsEvent.__wallT = setTimeout(() => { if (S.view === 'wall') window.BREEZE_VIEWS.refreshWall(); }, 800);
       }
+      // 任务状态变化（含完成）后，把已完成的漫画同步进「已下载」列表
+      if (ev.kind === 'download.task') {
+        clearTimeout(onWsEvent.__doneT);
+        onWsEvent.__doneT = setTimeout(() => {
+          const V = window.BREEZE_VIEWS;
+          if (V && V.refreshDownloaded) V.refreshDownloaded();
+        }, 600);
+      }
     }
   }
 

@@ -25,6 +25,10 @@
     if (t.totalChapters > 0) return Math.min(99, Math.round(t.doneChapters / t.totalChapters * 100));
     return t.status === 'running' ? 8 : 0;
   }
+  /** 下载队列只展示未完成任务：完成后的任务从队列消失，漫画出现在「已下载」 */
+  function queueTasks(tasks) {
+    return (tasks || []).filter(t => t.status !== 'completed');
+  }
 
   /* ==================== 超分任务展示（NAS 核显图片超分） ==================== */
   const UP_STATUS = {
@@ -144,9 +148,10 @@
       '<div class="task-list" id="upJobList">' + renderUpJobs(jobs) + '</div></div>';
   }
   function queueSectionHtml(tasks) {
+    const list = queueTasks(tasks);
     return '<div class="section flush"><div class="section-head"><span class="bar"></span><h2>下载队列</h2>' +
-      '<span style="color:var(--text-3);font-size:12px">' + (tasks || []).length + ' 个任务</span></div>' +
-      '<div class="task-list" id="taskList">' + renderTasks(tasks) + '</div></div>';
+      '<span style="color:var(--text-3);font-size:12px">' + list.length + ' 个任务</span></div>' +
+      '<div class="task-list" id="taskList">' + renderTasks(list) + '</div></div>';
   }
   function doneSectionHtml(comics) {
     return '<div class="section flush"><div class="section-head"><span class="bar"></span><h2>已下载</h2>' +
@@ -190,13 +195,14 @@
     S().taskSnapshot = tasks;
     V._dlComics = comics;
 
-    const running = tasks.filter(t => t.status === 'running' || t.status === 'queued').length;
+    const queued = queueTasks(tasks);
+    const running = queued.filter(t => t.status === 'running' || t.status === 'queued').length;
     const done = tasks.filter(t => t.status === 'completed').length;
     const cards = [
       ['下载任务', tasks.length, ''],
       ['进行中', running, ''],
       ['已完成', done, ''],
-      ['已下载漫画', comics.length, ''],
+      ['已下载漫画', comics.length, 'dl-comics'],
       ['超分任务', upCounts.total, 'up-jobs'],
       ['已超分章节', upDone, 'up-done'],
       ['下载占用', stats ? b.fmtBytes(stats.downloadsBytes) : '-', ''],
@@ -208,7 +214,7 @@
     V._dlTab = tab;
     const navItems = [
       ['upscale', '超分任务', 'wand', upCounts.total, upCounts.active ? '进行中 ' + upCounts.active : ''],
-      ['queue', '下载队列', 'download', tasks.length, running ? '进行中 ' + running : ''],
+      ['queue', '下载队列', 'download', queued.length, running ? '进行中 ' + running : ''],
       ['done', '已下载', 'shelf', comics.length, '']
     ];
     const nav = navItems.map(n => '<button class="set-nav-item dl-nav-item' + (n[0] === tab ? ' active' : '') +
@@ -216,7 +222,7 @@
       '<span class="n">' + esc(n[1]) + '</span><span class="dl-nav-count">' + esc(n[3]) + '</span></button>').join('');
     const sections = {
       upscale: upSectionHtml(upJobs),
-      queue: queueSectionHtml(tasks),
+      queue: queueSectionHtml(queued),
       done: doneSectionHtml(comics)
     };
     V._dlSections = sections;
@@ -312,12 +318,29 @@
     if (S().view !== 'downloads') return;
     try {
       const r = await A.tasks();
-      const items = (r && r.items) || [];
+      const items = queueTasks((r && r.items) || []);
       if (V._dlSections) V._dlSections.queue = queueSectionHtml(items);
       const navCnt = document.querySelector('.dl-nav-item[data-tab="queue"] .dl-nav-count');
       if (navCnt) navCnt.textContent = String(items.length);
       const el = document.getElementById('taskList');
       if (el) { el.innerHTML = renderTasks(items); V.bindView(el); }
+    } catch (_) {}
+  };
+
+  /** 任务状态变化（含完成）时刷新「已下载」列表与计数，漫画从队列移到已下载 */
+  V.refreshDownloaded = async function () {
+    if (S().view !== 'downloads') return;
+    try {
+      const r = await A.downloadedComics(100, 0);
+      const comics = (r && r.items) || [];
+      V._dlComics = comics;
+      if (V._dlSections) V._dlSections.done = doneSectionHtml(comics);
+      const navCnt = document.querySelector('.dl-nav-item[data-tab="done"] .dl-nav-count');
+      if (navCnt) navCnt.textContent = String(comics.length);
+      const stat = document.querySelector('[data-stat="dl-comics"]');
+      if (stat) stat.textContent = String(comics.length);
+      const el = document.getElementById('dlComics');
+      if (el) { el.innerHTML = renderDlComics(comics); V.bindView(el); }
     } catch (_) {}
   };
 
